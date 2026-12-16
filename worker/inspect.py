@@ -1,6 +1,8 @@
 """One-shot, read-only schema inspection. Never print provider values."""
 
-from pydantic import TypeAdapter, ValidationError\n\nfrom .freelancehunt import Bid, BidFields, Freelancer, InvalidResponse, parse
+from pydantic import TypeAdapter, ValidationError
+
+from .freelancehunt import Bid, BidFields, Freelancer, InvalidResponse, parse
 
 
 def shape(value, depth=3):
