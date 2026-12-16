@@ -2,7 +2,7 @@
 
 from pydantic import TypeAdapter, ValidationError
 
-from .freelancehunt import Bid, BidFields, Freelancer, InvalidResponse, parse
+from .freelancehunt import Bid, BidFields, Freelancer, InvalidResponse, Money, parse
 
 
 def shape(value, depth=3):
@@ -91,6 +91,16 @@ def inspect_api(api):
                 TypeAdapter(field.annotation).validate_python(attrs[name])
             except ValidationError:
                 invalid_fields[name] = invalid_fields.get(name, 0) + 1
+        if "budget" in attrs:
+            try:
+                TypeAdapter(Money).validate_python(attrs["budget"])
+            except ValidationError as exc:
+                for error in exc.errors(include_input=False):
+                    key = ".".join(str(part) for part in error["loc"])
+                    key = f"{key}:{error['type']}"
+                    budget_validation_failures[key] = (
+                        budget_validation_failures.get(key, 0) + 1
+                    )
         project = attrs.get("project")
         if isinstance(project, dict) and project.get("type") == "project":
             type_matches["project"] += 1
