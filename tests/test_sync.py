@@ -220,7 +220,7 @@ class QueueTests(TestCase):
         self.assertEqual(self.run_job(), "stopping")
         self.job["attempts"] = 2
         self.stop = threading.Event()
-        self.get.side_effect = [response({"id": 44}), response(project)]
+        self.get.side_effect = [response({"id": 44, "type": "freelancer", "attributes": {}}), response(project)]
         self.api.page.side_effect = [
             ([Project.model_validate(project)], None),
             ([Bid.model_validate(other)], None),
@@ -240,7 +240,7 @@ class QueueTests(TestCase):
     def test_stale(self):
         self.db.rpc.side_effect = [[self.job], False]
         self.get.side_effect = [
-            response({"id": 44}),
+            response({"id": 44, "type": "freelancer", "attributes": {}}),
             response([own], links={"next": "?page[number]=2"}),
         ]
         with self.assertRaises(LeaseLost):
@@ -259,7 +259,7 @@ class QueueTests(TestCase):
         self.assertEqual(self.run_job(), "retry_exhausted")
 
     def test_redaction(self):
-        self.get.side_effect = [response({"id": 44}), response([{"secret": "private"}])]
+        self.get.side_effect = [response({"id": 44, "type": "freelancer", "attributes": {}}), response([{"secret": "private"}])]
         with self.assertLogs("worker.durable", level="INFO") as logs:
             self.assertEqual(self.run_job(), "invalid_response")
         self.assertNotIn("private", str(logs.output))
