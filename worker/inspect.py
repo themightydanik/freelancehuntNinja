@@ -67,6 +67,7 @@ def inspect_api(api):
         return result
 
     invalid_fields = {}
+    budget_validation_failures = {}
     type_matches = {
         "bid": 0,
         "project": 0,
