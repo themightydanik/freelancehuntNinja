@@ -286,7 +286,7 @@ class Client:
         nxt = links["next"]
         if not items or not isinstance(nxt, str) or not nxt:
             raise InvalidResponse
-        if not nxt.isprintable() or re.search(r"[\\s#\\\\]|%(?![\\da-fA-F]{2})", nxt):
+        if not nxt.isprintable() or re.search(r"[\s#\\]|%(?![\da-fA-F]{2})", nxt):
             raise InvalidResponse
 
         # Extract only the page number. Never send credentials to a returned URL.
