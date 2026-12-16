@@ -70,7 +70,7 @@ class Freelancer(Person):
 
 class Money(BaseModel):
     amount: int | float
-    currency: Literal["UAH", "EUR", "USD", "PLN"]
+    currency: Literal["UAH", "RUB"]
 
     @field_validator("amount", mode="before")
     @classmethod
@@ -264,20 +264,28 @@ class Client:
         number: int,
         model: type[Project] | type[Bid],
         skill: int | None = None,
-    ):
+    ) -> tuple[list[Project] | list[Bid], int | None]:
         params = {"page[number]": number}
         if skill:
             params["filter[skill_id]"] = skill
         doc = self.get(path, params)
         items = parse(list[model], doc["data"])
         links = doc.get("links")
-        if not isinstance(links, dict):
+        if (
+            not isinstance(links, dict)
+            or not isinstance(links.get("self"), str)
+            or not links["self"]
+            or not links["self"].isprintable()
+        ):
             raise InvalidResponse
-        # No verified terminal signal yet, including null or an empty page.
-        nxt = links.get("next")
+
+        # The provider documents links.self as required and pagination links as
+        # optional. No next link is therefore the terminal-page signal.
+        if "next" not in links or links["next"] is None:
+            return items, None
+        nxt = links["next"]
         if not items or not isinstance(nxt, str) or not nxt:
             raise InvalidResponse
-        if not nxt.isprintable() or re.search(r"[\s#\\]|%(?![\da-fA-F]{2})", nxt):
             raise InvalidResponse
 
         # Extract only the page number. Never send credentials to a returned URL.
