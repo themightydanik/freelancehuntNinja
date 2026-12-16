@@ -43,19 +43,29 @@ def main():
         "completed": 0,
         "failed": 0,
         "last": "starting",
+        "last_error": None,
+        "deferred": 0,
     }
     if args.shadow:
-        from .durable import configured, run_one
+        from .durable import DatabaseError, configured, run_one
+        from .freelancehunt import Transient
 
         try:
             db, api = configured()
         except (KeyError, ValueError):
-            parser.error("Missing or invalid shadow configuration")
+            log.error("code=configuration_error")
+            return 2
 
         def tick():
-            return run_one(
-                db, api, stop, lambda: state.update(ready=True, last="running")
-            )
+            try:
+                return run_one(
+                    db, api, stop, lambda: state.update(ready=True, last="running")
+                )
+            except DatabaseError as exc:
+                return exc.code
+            except Transient as exc:
+                state["backoff_seconds"] = exc.delay
+                return "database_unavailable"
     else:
         queue = LocalQueue()
 
@@ -93,20 +103,24 @@ def main():
         while not stop.is_set():
             try:
                 result = tick()
-            except Exception as exc:  # noqa: BLE001 - never log provider payloads
-                result = type(exc).__name__
+            except Exception:  # noqa: BLE001 - never log provider payloads
+                result = "internal_error"
             state["last"] = result
             state["ready"] = result in ("idle", "completed")
             if result == "completed":
                 state["completed"] += 1
+                state["last_error"] = None
+            elif result == "retry":
+                state["deferred"] += 1
             elif not state["ready"] and result != "stopping":
                 state["failed"] += 1
+                state["last_error"] = result
             log.log(
                 logging.INFO if state["ready"] else logging.ERROR, "cycle=%s", result
             )
             if args.once:
                 return int(not state["ready"])
-            stop.wait(interval)
+            stop.wait(max(interval, state.pop("backoff_seconds", 0)))
     finally:
         if server:
             server.shutdown()

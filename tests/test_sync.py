@@ -81,8 +81,8 @@ class ApiTests(TestCase):
         with self.assertRaises(InvalidResponse):
             Bid.model_validate(own).row(44, 12)
 
-    def test_denied_project_bids_are_visible_as_skipped(self):
-        self.get.return_value = response(None, 403)
+    def test_missing_project_bids_are_visible_as_skipped(self):
+        self.get.return_value = response(None, 404)
         self.assertEqual(
             step(
                 self.api,

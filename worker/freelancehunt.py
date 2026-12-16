@@ -3,14 +3,37 @@
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from decimal import Decimal
 from email.utils import parsedate_to_datetime
+from typing import Annotated, Literal
 from urllib.parse import parse_qs, urlsplit
 
 import requests
-from pydantic import BaseModel, Field, PositiveInt, TypeAdapter, ValidationError
+from pydantic import (
+    BaseModel,
+    Field,
+    StrictInt,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+)
+
+PositiveInt = Annotated[StrictInt, Field(gt=0, le=9223372036854775807)]
 
 
 class InvalidResponse(Exception):
+    pass
+
+
+class Credentials(Exception):
+    pass
+
+
+class ProviderPermission(Exception):
+    pass
+
+
+class Missing(Exception):
     pass
 
 
@@ -36,9 +59,28 @@ class Person(BaseModel):
     login: str | None = None
 
 
+class Employer(Person):
+    type: Literal["employer"] = "employer"
+
+
+class Freelancer(Person):
+    type: Literal["freelancer"] = "freelancer"
+
+
 class Money(BaseModel):
-    amount: float = Field(ge=0, allow_inf_nan=False)
-    currency: str = Field(min_length=1)
+    amount: int | float
+    currency: Literal["UAH", "EUR", "USD", "PLN"]
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def numeric_amount(cls, value):
+        if (
+            type(value) not in (int, float)
+            or not 0 <= value < 10**14
+            or Decimal(str(value)).as_tuple().exponent < -2
+        ):
+            raise ValueError("invalid amount")
+        return value
 
 
 class Summary(BaseModel):
@@ -48,13 +90,14 @@ class Summary(BaseModel):
 
 class ProjectFields(BaseModel):
     name: str = Field(min_length=1)
-    employer: Person | None = None
+    employer: Employer | None = None
     description: str | None = None
     published_at: datetime | None = None
     budget: Money | None = None
 
 
 class Project(BaseModel):
+    type: Literal["project"] = "project"
     id: PositiveInt
     attributes: ProjectFields
 
@@ -80,10 +123,10 @@ def clean(value):
 
 
 class BidFields(BaseModel):
-    freelancer: Person | None = None
+    freelancer: Freelancer | None = None
     project: Summary | None = None
     budget: Money | None = None
-    days: int | None = None
+    days: StrictInt | None = Field(default=None, ge=0, le=2147483647)
     status: str | None = None
     published_at: datetime | None = None
     comment: str | None = None
@@ -91,6 +134,7 @@ class BidFields(BaseModel):
 
 
 class Bid(BaseModel):
+    type: Literal["bid"] = "bid"
     id: PositiveInt
     attributes: BidFields
 
@@ -150,6 +194,9 @@ class Client:
             urlsplit(base).scheme != "https"
             or not urlsplit(base).hostname
             or not token.strip()
+            or not token.isascii()
+            or not token.isprintable()
+            or token.strip() != token
             or urlsplit(base).username
             or urlsplit(base).query
         ):
@@ -184,8 +231,12 @@ class Client:
                     if not isinstance(doc, dict) or "data" not in doc:
                         raise InvalidResponse
                     return doc
-                if res.status_code in (403, 404):
-                    raise Denied
+                if res.status_code == 401:
+                    raise Credentials
+                if res.status_code == 404:
+                    raise Missing
+                if res.status_code == 403:
+                    raise ProviderPermission
                 if res.status_code not in (408, 429) and res.status_code < 500:
                     raise InvalidResponse
                 delay = max(delay, retry_after(res.headers.get("Retry-After", "")))
@@ -198,7 +249,7 @@ class Client:
         raise Transient
 
     def profile(self):
-        return parse(Person, self.get("/my/profile")["data"]).id
+        return parse(Freelancer, self.get("/my/profile")["data"]).id
 
     def detail(self, ident: int):
         project = parse(Project, self.get(f"/projects/{ident}")["data"])
@@ -218,11 +269,13 @@ class Client:
             params["filter[skill_id]"] = skill
         doc = self.get(path, params)
         items = parse(list[model], doc["data"])
-        links = doc.get("links") or {}
+        links = doc.get("links")
+        if links is None:
+            links = {}
         if not isinstance(links, dict):
             raise InvalidResponse
         nxt = links.get("next")
-        if nxt:
+        if nxt is not None:
             if not isinstance(nxt, str) or not items:
                 raise InvalidResponse
             # Only read the number. Never forward auth to a returned URL.
