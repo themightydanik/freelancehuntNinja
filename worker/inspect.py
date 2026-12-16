@@ -1,6 +1,6 @@
 """One-shot, read-only schema inspection. Never print provider values."""
 
-from .freelancehunt import Bid, Freelancer, InvalidResponse, parse
+from pydantic import TypeAdapter, ValidationError\n\nfrom .freelancehunt import Bid, BidFields, Freelancer, InvalidResponse, parse
 
 
 def shape(value, depth=3):
@@ -60,14 +60,56 @@ def inspect_api(api):
             else "invalid"
         ),
     }
-    try:
-        bids = parse(list[Bid], raw_bids)
-        rows = [bid.row(profile.id) for bid in bids]
-        result["my_bids"].update(
-            parse_ok=True,
-            usable_own_bid_count=sum(row is not None for row in rows),
-            skipped_count=sum(row is None for row in rows),
-        )
-    except InvalidResponse:
-        result["my_bids"]["parse_ok"] = False
+    if not isinstance(raw_bids, list):
+        result["my_bids"].update(parse_ok=False, invalid_response_shape=True)
+        return result
+
+    invalid_fields = {}
+    type_matches = {
+        "bid": 0,
+        "project": 0,
+        "freelancer": 0,
+    }
+    parsed_count = 0
+    skipped_count = 0
+    for item in raw_bids:
+        if not isinstance(item, dict):
+            invalid_fields["resource"] = invalid_fields.get("resource", 0) + 1
+            continue
+        if item.get("type") == "bid":
+            type_matches["bid"] += 1
+        attrs = item.get("attributes")
+        if not isinstance(attrs, dict):
+            invalid_fields["attributes"] = invalid_fields.get("attributes", 0) + 1
+            continue
+        for name, field in BidFields.model_fields.items():
+            if name not in attrs:
+                continue
+            try:
+                TypeAdapter(field.annotation).validate_python(attrs[name])
+            except ValidationError:
+                invalid_fields[name] = invalid_fields.get(name, 0) + 1
+        project = attrs.get("project")
+        if isinstance(project, dict) and project.get("type") == "project":
+            type_matches["project"] += 1
+        freelancer = attrs.get("freelancer")
+        if isinstance(freelancer, dict) and freelancer.get("type") == "freelancer":
+            type_matches["freelancer"] += 1
+        try:
+            bid = parse(Bid, item)
+            row = bid.row(profile.id)
+            parsed_count += 1
+            skipped_count += row is None
+        except InvalidResponse:
+            continue
+
+    result["my_bids"].update(
+        parse_ok=parsed_count == len(raw_bids),
+        parsed_record_count=parsed_count,
+        failed_record_count=len(raw_bids) - parsed_count,
+        usable_own_bid_count=parsed_count - skipped_count,
+        skipped_count=skipped_count,
+        invalid_field_counts=invalid_fields,
+        expected_resource_type_match_counts=type_matches,
+    )
     return result
