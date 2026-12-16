@@ -18,7 +18,10 @@ from worker.sync import step
 
 def response(data, code=200, links=None):
     res = Mock(status_code=code, headers={})
-    res.json.return_value = {\n        "data": data,\n        "links": ({"self": "/projects", **links} if isinstance(links, dict) else links),\n    }
+    res.json.return_value = {
+        "data": data,
+        "links": ({"self": "/projects", **links} if isinstance(links, dict) else links),
+    }
     return res
 
 
