@@ -1,6 +1,6 @@
 """Each step returns a bounded page of mutations and a JSON resume point."""
 
-from .freelancehunt import Bid, Client, Denied, Project
+from .freelancehunt import Bid, Client, Missing, Project
 
 
 def step(api: Client, account: int, categories: list[int], cursor: dict):
@@ -34,14 +34,16 @@ def step(api: Client, account: int, categories: list[int], cursor: dict):
         if phase == "detail":
             try:
                 return [api.detail(ident)], {**state, "phase": "bids", "page": 1}, 0
-            except Denied:
+            except Missing:
                 return [], {**state, "phase": "bids", "page": 1}, 1
         if phase != "bids":
             raise ValueError("cursor")
         try:
             items, nxt = api.page(f"/projects/{ident}/bids", page, Bid)
             rows = [bid.row(account, ident) for bid in items]
-        except Denied:  # visibility varies by project
+        except Missing:  # unavailable project endpoint, never infer an empty bid list
+            if page > 1:
+                raise  # A promised continuation disappeared.
             rows, nxt = [None], None
         if nxt:
             state["page"] = nxt

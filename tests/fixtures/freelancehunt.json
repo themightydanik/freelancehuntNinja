@@ -1,0 +1,31 @@
+{
+  "project": {
+    "id": 101,
+    "type": "project",
+    "attributes": {
+      "name": "Example integration",
+      "description": "Build a reporting page.",
+      "budget": {"amount": 2000, "currency": "UAH"},
+      "employer": {"id": 201, "type": "employer", "login": "sample-buyer"},
+      "published_at": "2026-11-04T17:44:08+02:00"
+    }
+  },
+  "bid": {
+    "id": 301,
+    "type": "bid",
+    "attributes": {
+      "days": 25,
+      "budget": {"amount": 18000, "currency": "UAH"},
+      "comment": "Example proposal",
+      "status": "active",
+      "is_hidden": false,
+      "is_winner": false,
+      "freelancer": {"id": 401, "type": "freelancer", "login": "sample-provider"},
+      "project": {
+        "id": 101, "type": "project", "name": "Example integration",
+        "budget": {"amount": 2000, "currency": "UAH"}
+      },
+      "published_at": "2026-11-04T18:00:00+02:00"
+    }
+  }
+}

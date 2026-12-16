@@ -1,16 +1,40 @@
 """Read-only Freelancehunt v2 adapter. No provider text reaches exceptions."""
 
+import re
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from decimal import Decimal
 from email.utils import parsedate_to_datetime
+from typing import Annotated, Literal
 from urllib.parse import parse_qs, urlsplit
 
 import requests
-from pydantic import BaseModel, Field, PositiveInt, TypeAdapter, ValidationError
+from pydantic import (
+    BaseModel,
+    Field,
+    StrictInt,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+)
+
+PositiveInt = Annotated[StrictInt, Field(gt=0, le=9223372036854775807)]
 
 
 class InvalidResponse(Exception):
+    pass
+
+
+class Credentials(Exception):
+    pass
+
+
+class ProviderPermission(Exception):
+    pass
+
+
+class Missing(Exception):
     pass
 
 
@@ -36,25 +60,46 @@ class Person(BaseModel):
     login: str | None = None
 
 
+class Employer(Person):
+    type: Literal["employer"]
+
+
+class Freelancer(Person):
+    type: Literal["freelancer"]
+
+
 class Money(BaseModel):
-    amount: float = Field(ge=0, allow_inf_nan=False)
-    currency: str = Field(min_length=1)
+    amount: int | float
+    currency: Literal["UAH", "USD", "EUR", "PLN"]
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def numeric_amount(cls, value):
+        if (
+            type(value) not in (int, float)
+            or not 0 <= value < 10**14
+            or Decimal(str(value)).as_tuple().exponent < -2
+        ):
+            raise ValueError("invalid amount")
+        return value
 
 
 class Summary(BaseModel):
     id: PositiveInt
+    type: Literal["project"]
     name: str | None = None
 
 
 class ProjectFields(BaseModel):
     name: str = Field(min_length=1)
-    employer: Person | None = None
+    employer: Employer | None = None
     description: str | None = None
     published_at: datetime | None = None
     budget: Money | None = None
 
 
 class Project(BaseModel):
+    type: Literal["project"]
     id: PositiveInt
     attributes: ProjectFields
 
@@ -80,10 +125,10 @@ def clean(value):
 
 
 class BidFields(BaseModel):
-    freelancer: Person | None = None
+    freelancer: Freelancer | None = None
     project: Summary | None = None
     budget: Money | None = None
-    days: int | None = None
+    days: StrictInt | None = Field(default=None, ge=0, le=2147483647)
     status: str | None = None
     published_at: datetime | None = None
     comment: str | None = None
@@ -91,6 +136,7 @@ class BidFields(BaseModel):
 
 
 class Bid(BaseModel):
+    type: Literal["bid"]
     id: PositiveInt
     attributes: BidFields
 
@@ -150,6 +196,9 @@ class Client:
             urlsplit(base).scheme != "https"
             or not urlsplit(base).hostname
             or not token.strip()
+            or not token.isascii()
+            or not token.isprintable()
+            or token.strip() != token
             or urlsplit(base).username
             or urlsplit(base).query
         ):
@@ -184,8 +233,12 @@ class Client:
                     if not isinstance(doc, dict) or "data" not in doc:
                         raise InvalidResponse
                     return doc
-                if res.status_code in (403, 404):
-                    raise Denied
+                if res.status_code == 401:
+                    raise Credentials
+                if res.status_code == 404:
+                    raise Missing
+                if res.status_code == 403:
+                    raise ProviderPermission
                 if res.status_code not in (408, 429) and res.status_code < 500:
                     raise InvalidResponse
                 delay = max(delay, retry_after(res.headers.get("Retry-After", "")))
@@ -198,7 +251,7 @@ class Client:
         raise Transient
 
     def profile(self):
-        return parse(Person, self.get("/my/profile")["data"]).id
+        return parse(Freelancer, self.get("/my/profile")["data"]).id
 
     def detail(self, ident: int):
         project = parse(Project, self.get(f"/projects/{ident}")["data"])
@@ -212,20 +265,50 @@ class Client:
         number: int,
         model: type[Project] | type[Bid],
         skill: int | None = None,
-    ):
+    ) -> tuple[list[Project] | list[Bid], int | None]:
         params = {"page[number]": number}
         if skill:
             params["filter[skill_id]"] = skill
         doc = self.get(path, params)
         items = parse(list[model], doc["data"])
-        links = doc.get("links") or {}
-        if not isinstance(links, dict):
+        links = doc.get("links")
+        if (
+            not isinstance(links, dict)
+            or not isinstance(links.get("self"), str)
+            or not links["self"]
+            or not links["self"].isprintable()
+        ):
             raise InvalidResponse
-        nxt = links.get("next")
-        if nxt:
-            if not isinstance(nxt, str) or not items:
+
+        # The provider documents links.self as required and pagination links as
+        # optional. No next link is therefore the terminal-page signal.
+        if "next" not in links or links["next"] is None:
+            return items, None
+        nxt = links["next"]
+        if not items or not isinstance(nxt, str) or not nxt:
+            raise InvalidResponse
+        if not nxt.isprintable() or re.search(r"[\s#\\]|%(?![\da-fA-F]{2})", nxt):
+            raise InvalidResponse
+
+        # Extract only the page number. Never send credentials to a returned URL.
+        try:
+            link = urlsplit(nxt)
+            if link.scheme:
+                if (
+                    link.scheme not in ("http", "https")
+                    or not link.hostname
+                    or link.username is not None
+                ):
+                    raise InvalidResponse
+                # urlsplit defers port validation until access.
+                _ = link.port
+            elif nxt.startswith("//") or not nxt.startswith(("?", "/")):
                 raise InvalidResponse
-            # Only read the number. Never forward auth to a returned URL.
-            if parse_qs(urlsplit(nxt).query).get("page[number]") != [str(number + 1)]:
-                raise InvalidResponse
-        return items, number + 1 if nxt else None
+            query = parse_qs(
+                link.query, keep_blank_values=True, strict_parsing=True, errors="strict"
+            )
+        except ValueError:
+            raise InvalidResponse from None
+        if query.get("page[number]") != [str(number + 1)]:
+            raise InvalidResponse
+        return items, number + 1
