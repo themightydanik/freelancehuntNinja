@@ -1,0 +1,184 @@
+@import "tailwindcss";
+body {
+	background: #f6f8f7;
+	color: #192b29;
+	font:
+		15px / 1.5 system-ui,
+		sans-serif;
+}
+aside {
+	position: fixed;
+	inset: 0 auto 0 0;
+	width: 256px;
+	background: #122523;
+	color: #c2d0cc;
+	padding: 26px 18px;
+	display: flex;
+	flex-direction: column;
+	overflow: auto;
+	z-index: 20;
+	font-size: 14px;
+}
+.brand,
+nav a,
+header,
+.button {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+.brand {
+	font-size: 26px;
+	color: white;
+	font-weight: 750;
+	letter-spacing: -1px;
+	padding-left: 12px;
+}
+main header span {
+	color: #21362f;
+}
+.brand span {
+	font-size: 11px;
+	background: #31433e;
+	color: #ceefa5;
+	border-radius: 6px;
+	padding: 2px 6px;
+	letter-spacing: 0;
+}
+h3 {
+	text-transform: uppercase;
+	letter-spacing: 1.6px;
+	font-size: 11px;
+	font-weight: 650;
+}
+nav h3 {
+	margin: 32px 12px 10px;
+	color: #8da7a0;
+}
+nav a {
+	padding: 12px;
+	border-radius: 9px;
+	margin-bottom: 3px;
+}
+nav a:hover {
+	background: #233e36;
+}
+nav a[aria-current],
+.button {
+	background: #bdf78c;
+	color: #142c22;
+	font-weight: 600;
+}
+header {
+	height: 68px;
+	border-bottom: 1px solid #dee6e2;
+	background: white;
+	color: #687872;
+	font-size: 14px;
+	padding: 0 4%;
+}
+i {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: #96a5a0;
+}
+h1 {
+	font-size: 32px;
+	font-weight: 700;
+	letter-spacing: -1px;
+	margin: 26px 0 20px;
+}
+.hero {
+	background: #173e36 url(/ridge.svg) right center / auto 100% no-repeat;
+	border-radius: 18px;
+	padding: 34px;
+	color: white;
+}
+.hero h3 {
+	color: #c2fa97;
+}
+.hero h2 {
+	font-size: clamp(26px, 3vw, 38px);
+	font-weight: 630;
+	letter-spacing: -1px;
+	margin: 10px 0 4px;
+}
+.hero p {
+	color: #d0e4de;
+}
+.button {
+	width: fit-content;
+	padding: 11px 16px;
+	font-size: 14px;
+	border-radius: 9px;
+	margin-top: 21px;
+	cursor: pointer;
+}
+.button:hover {
+	background: #d1ffae;
+}
+.card {
+	background: white;
+	border: 1px solid #dfe6e2;
+	padding: 21px;
+	border-radius: 15px;
+	box-shadow: 0 2px 3px #132f2405;
+	font-size: 14px;
+	font-weight: 500;
+}
+a.card:hover {
+	border-color: #79b497;
+	box-shadow: 0 4px 16px #133b3010;
+}
+.card b {
+	background: #e4f5eb;
+	color: #1f745c;
+	padding: 9px;
+	border-radius: 11px;
+}
+.card:nth-child(2) b {
+	background: #eeebff;
+	color: #6753ad;
+}
+.card:nth-child(3) b {
+	background: #fff2db;
+	color: #b27521;
+}
+strong,
+small {
+	display: block;
+}
+strong {
+	font-size: 31px;
+}
+small {
+	color: #677570;
+	font-size: 13px;
+	font-weight: 400;
+}
+h4 {
+	font-weight: 650;
+	font-size: 16px;
+}
+@media (max-width: 1050px) {
+	.hero {
+		background-image:
+			linear-gradient(90deg, #173e36 15%, transparent 130%), url(/ridge.svg);
+		background-size:
+			cover,
+			auto 100%;
+	}
+}
+@media (max-width: 767px) {
+	aside {
+		display: none;
+	}
+	aside.shown {
+		display: flex;
+		width: 100%;
+	}
+	.hero {
+		padding: 24px;
+	}
+}
