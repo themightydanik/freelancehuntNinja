@@ -1,5 +1,6 @@
 """Read-only Freelancehunt v2 adapter. No provider text reaches exceptions."""
 
+import re
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -270,15 +271,34 @@ class Client:
         doc = self.get(path, params)
         items = parse(list[model], doc["data"])
         links = doc.get("links")
-        if links is None:
-            links = {}
         if not isinstance(links, dict):
             raise InvalidResponse
+        # No verified terminal signal yet, including null or an empty page.
         nxt = links.get("next")
-        if nxt is not None:
-            if not isinstance(nxt, str) or not items:
+        if not items or not isinstance(nxt, str) or not nxt:
+            raise InvalidResponse
+        if not nxt.isprintable() or re.search(r"[\s#\\]|%(?![\da-fA-F]{2})", nxt):
+            raise InvalidResponse
+
+        # Extract only the page number. Never send credentials to a returned URL.
+        try:
+            link = urlsplit(nxt)
+            if link.scheme:
+                if (
+                    link.scheme not in ("http", "https")
+                    or not link.hostname
+                    or link.username is not None
+                ):
+                    raise InvalidResponse
+                # urlsplit defers port validation until access.
+                _ = link.port
+            elif nxt.startswith("//") or not nxt.startswith(("?", "/")):
                 raise InvalidResponse
-            # Only read the number. Never forward auth to a returned URL.
-            if parse_qs(urlsplit(nxt).query).get("page[number]") != [str(number + 1)]:
-                raise InvalidResponse
-        return items, number + 1 if nxt else None
+            query = parse_qs(
+                link.query, keep_blank_values=True, strict_parsing=True, errors="strict"
+            )
+        except ValueError:
+            raise InvalidResponse from None
+        if query.get("page[number]") != [str(number + 1)]:
+            raise InvalidResponse
+        return items, number + 1

@@ -104,10 +104,22 @@ class Reliability(TestCase):
         if url.endswith("/my/profile"):
             return reply({"data": {"id": 401}})
         if url.endswith("/my/bids"):
-            return reply({"data": [SAMPLES["bid"]]})
-        if url.endswith("/projects"):
-            return reply({"data": []})
+            return reply(
+                {"data": [SAMPLES["bid"]], "links": {"next": "?page[number]=2"}}
+            )
         raise AssertionError("unexpected provider path")
+
+    def simulate_completion(self):
+        # Queue-only tests inject a parsed end, never a made-up terminal HTTP response.
+        real_page = self.api.page
+
+        def page(path, number, *args):
+            if path == "/my/bids" and number == 1:
+                return real_page(path, number, *args)
+            self.assertIn((path, number), (("/my/bids", 2), ("/projects", 1)))
+            return [], None
+
+        self.api.page = page
 
     def cycle(self):
         db = Database("https://db.invalid", "sb_secret_marker", self.wait)
@@ -115,6 +127,7 @@ class Reliability(TestCase):
         return run_one(db, self.api, Event())
 
     def test_network_read_requeues_then_completes(self):
+        self.simulate_completion()
         self.queue.before["sync_accounts"] = requests.Timeout(PRIVATE)
         self.assertEqual(self.cycle(), "retry")
         self.assertEqual(self.queue.job["status"], "queued")
@@ -187,6 +200,33 @@ class Reliability(TestCase):
                 ):
                     self.assertNotIn(marker, str(logs.output))
 
+    def test_invalid_first_page_never_saves(self):
+        for data in ([], [SAMPLES["bid"]]):
+            with self.subTest(empty=not data):
+                self.queue = QueueTransport()
+                self.api.session.get.side_effect = [
+                    reply({"data": {"id": 401}}),
+                    reply({"data": data}),
+                ]
+                self.assertEqual(self.cycle(), "invalid_response")
+                self.assertNotIn("save_page", self.queue.calls)
+                self.assertNotIn("cursor", self.queue.job["payload"])
+                self.assertEqual(self.queue.job["status"], "failed")
+
+    def test_unverified_terminal_keeps_last_committed_page(self):
+        self.api.session.get.side_effect = [
+            reply({"data": {"id": 401}}),
+            reply({"data": [SAMPLES["bid"]], "links": {"next": "?page[number]=2"}}),
+            reply({"data": [], "links": {"next": None}}),
+        ]
+        self.assertEqual(self.cycle(), "invalid_response")
+        self.assertEqual(self.queue.job["status"], "failed")
+        self.assertEqual(self.queue.job["error_code"], "invalid_response")
+        self.assertEqual(self.queue.calls.count("save_page"), 1)
+        self.assertEqual(
+            self.queue.job["payload"]["cursor"], {"phase": "mine", "page": 2}
+        )
+
     def test_invalid_response_terminates(self):
         self.api.session.get = Mock(
             side_effect=[
@@ -200,12 +240,15 @@ class Reliability(TestCase):
         self.assertNotIn(PRIVATE, str(logs.output))
 
     def test_checkpoint_after_lost_write_and_restart(self):
+        self.simulate_completion()
         self.queue.drop_after = "save_page"
         with self.assertRaises(AmbiguousWrite):
             self.cycle()
         self.assertEqual(self.queue.job["status"], "running")
         self.assertEqual(self.queue.calls.count("save_page"), 1)
-        self.assertEqual(self.queue.job["payload"]["cursor"]["phase"], "projects")
+        self.assertEqual(
+            self.queue.job["payload"]["cursor"], {"phase": "mine", "page": 2}
+        )
         self.assertEqual(self.cycle(), "idle")
         self.queue.expired = True
         self.assertEqual(self.cycle(), "completed")
@@ -220,6 +263,7 @@ class Reliability(TestCase):
         )
 
     def test_unconfirmed_finish_or_retry_never_replayed(self):
+        self.simulate_completion()
         for operation, status in [
             ("finish_job", "completed"),
             ("retry_poll", "queued"),
@@ -235,6 +279,7 @@ class Reliability(TestCase):
                 self.assertEqual(self.queue.calls.count(operation), 1)
 
     def test_lost_claim_is_not_reissued(self):
+        self.simulate_completion()
         self.queue.drop_after = "claim_job"
         with self.assertRaises(AmbiguousWrite):
             self.cycle()

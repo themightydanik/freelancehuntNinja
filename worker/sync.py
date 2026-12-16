@@ -42,6 +42,8 @@ def step(api: Client, account: int, categories: list[int], cursor: dict):
             items, nxt = api.page(f"/projects/{ident}/bids", page, Bid)
             rows = [bid.row(account, ident) for bid in items]
         except Missing:  # unavailable project endpoint, never infer an empty bid list
+            if page > 1:
+                raise  # A promised continuation disappeared.
             rows, nxt = [None], None
         if nxt:
             state["page"] = nxt
