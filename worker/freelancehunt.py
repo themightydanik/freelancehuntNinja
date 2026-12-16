@@ -86,6 +86,7 @@ class Money(BaseModel):
 
 class Summary(BaseModel):
     id: PositiveInt
+    type: Literal["project"]
     name: str | None = None
 
 
