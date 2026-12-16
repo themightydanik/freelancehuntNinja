@@ -345,6 +345,12 @@ class Shapes(TestCase):
         bid["attributes"]["freelancer"] = None
         self.assertIsNone(parse(Bid, bid).row(401, 101))
 
+    def test_documented_ruble_currency_is_supported(self):
+        item = deepcopy(SAMPLES["bid"])
+        item["attributes"]["budget"] = {"amount": 1500, "currency": "RUB"}
+        row = parse(Bid, item).row(401)
+        self.assertEqual((row["price"], row["bid_currency"]), (1500, "RUB"))
+
     def test_unknown_money_is_not_coerced(self):
         for amount, currency in [
             ("100", "UAH"),
