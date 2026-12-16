@@ -53,6 +53,10 @@ python3.13 -m venv .venv-worker
 .venv-worker/bin/python -m worker --once
 # Only with an approved development account and queued manual request
 .venv-worker/bin/python -m worker --shadow --once
+
+# Read-only schema check: requires only FREELANCEHUNT_TOKEN, no Supabase keys.
+# Prints field names, JSON types and counts only; never values, IDs or URLs.
+.venv-worker/bin/python -m worker --inspect-api
 ```
 
 ## Pagination safety gate
