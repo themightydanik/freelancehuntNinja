@@ -94,6 +94,9 @@ export function Status({ data }: { data: Snapshot }) {
 			<small>
 				{last ? `Last completed ${timestamp(last)}` : "No completed sync yet"}
 			</small>
+			<p className="mt-3 text-sm" role="note">
+				Competitor bid coverage may be incomplete. If a non-owned project's bids endpoint returns 404, that page is treated as unavailable—not as zero bids—and counted as skipped.
+			</p>
 		</div>
 	);
 }
