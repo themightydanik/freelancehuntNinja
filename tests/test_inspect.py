@@ -61,13 +61,34 @@ class InspectTests(TestCase):
 
     def test_reports_budget_validation_reason_without_values(self):
         invalid = json.loads(json.dumps(BID))
-        invalid["attributes"]["budget"]["currency"] = "EUR"
+        invalid["attributes"]["budget"]["currency"] = "RUB"
         report = inspect_api(Api([invalid]))
         self.assertEqual(
             report["my_bids"]["budget_validation_failures"],
             {"currency:literal_error": 1},
         )
-        self.assertNotIn("EUR", json.dumps(report))
+        self.assertEqual(report["my_bids"]["budget_currency_counts"], {"RUB": 1})
+        self.assertNotIn("RUB", json.dumps({k: v for k, v in report["my_bids"].items() if k != "budget_currency_counts"}))
+
+
+    def test_accepts_all_platform_currencies_and_reports_only_code_counts(self):
+        currencies = ("UAH", "USD", "EUR", "PLN")
+        bids = []
+        for index, currency in enumerate(currencies):
+            item = json.loads(json.dumps(BID))
+            item["id"] += index
+            item["attributes"]["budget"]["currency"] = currency
+            bids.append(item)
+        report = inspect_api(Api(bids))
+        self.assertTrue(report["my_bids"]["parse_ok"])
+        self.assertEqual(report["my_bids"]["parsed_record_count"], 4)
+        self.assertEqual(
+            report["my_bids"]["budget_currency_counts"],
+            {"UAH": 1, "USD": 1, "EUR": 1, "PLN": 1},
+        )
+        encoded = json.dumps(report)
+        self.assertNotIn("private proposal text", encoded)
+        self.assertNotIn("18000", encoded)
 
     def test_reports_nested_schema_mismatch_without_values(self):
         malformed = json.loads(json.dumps(BID))
