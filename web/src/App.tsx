@@ -1,18 +1,28 @@
 import {
 	ArrowRight,
 	ArrowUpRight,
-	Check,
 	ChevronRight,
-	Database,
 	Menu,
 	Orbit,
 	Radio,
 	X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { database } from "./client";
 import { pages, resolvePage } from "./pages";
+import { Records } from "./Records";
+import { Settings, type Snapshot, Status, useSync } from "./Sync";
 
-function Navigation({ close }: { close: () => void }) {
+function Navigation({ close, email }: { close: () => void; email: string }) {
+	const [failed, fail] = useState(false);
+	async function logout() {
+		try {
+			const { error } = await database().auth.signOut({ scope: "local" });
+			fail(Boolean(error));
+		} catch {
+			fail(true);
+		}
+	}
 	return (
 		<>
 			<div className="brand">
@@ -43,11 +53,18 @@ function Navigation({ close }: { close: () => void }) {
 			<div className="mt-auto pt-10">
 				<div className="flex items-center gap-3 border-t border-white/10 pt-5">
 					<div className="rounded-full bg-[#d6efcb] p-2 font-bold text-[#233729]">
-						FN
+						{email.slice(0, 2).toUpperCase()}
 					</div>
 					<div>
-						Freelancehunt
-						<p className="text-xs text-gray-400">Personal workspace</p>
+						{email}
+						<button
+							className="block text-sm text-gray-300"
+							type="button"
+							onClick={logout}
+						>
+							Sign out
+						</button>
+						{failed && <p>Sign out failed.</p>}
 					</div>
 				</div>
 			</div>
@@ -55,26 +72,27 @@ function Navigation({ close }: { close: () => void }) {
 	);
 }
 
-function Dashboard() {
+function Dashboard({ data }: { data: Snapshot }) {
 	return (
 		<>
 			<section className="hero">
 				<div className="relative z-10">
 					<h3 className="flex items-center gap-2">
-						<Radio size={16} /> Monitoring offline
+						<Radio size={16} /> Monitoring{" "}
+						{data.monitor?.enabled ? "enabled" : "disabled"}
 					</h3>
 					<h2>Your project radar</h2>
 					<p>
-						Connect your workspace to start tracking
-						<br /> Freelancehunt projects and bids.
+						Review your synchronized projects
+						<br /> and manage read-only monitoring.
 					</p>
 					<a className="button" href="#/settings">
-						View connections <ArrowRight size={16} />
+						Manage monitoring <ArrowRight size={16} />
 					</a>
 				</div>
 			</section>
 			<div className="grid gap-4 sm:grid-cols-3 my-6">
-				{[1, 2, 7].map((id, i) => {
+				{[1, 2, 3].map((id, i) => {
 					const { Icon, href } = pages[id];
 					return (
 						<a className="card" key={href} href={href}>
@@ -82,15 +100,16 @@ function Dashboard() {
 								<b>
 									<Icon size={19} />
 								</b>
-								{["New projects", "Active bids", "Win rate"][i]}
+								{["Projects", "My bids", "Competitors"][i]}
 								<ArrowUpRight className="ml-auto" size={17} />
 							</div>
-							<strong>—</strong>
-							<small>Awaiting first sync</small>
+							<strong>{data.counts[i]}</strong>
+							<small>Total stored</small>
 						</a>
 					);
 				})}
 			</div>
+			<Status data={data} />
 			<h2 className="mb-4 text-xl font-semibold">Quick access</h2>
 			<div className="grid gap-4 lg:grid-cols-2">
 				{[6, 3, 4, 5].map((id) => {
@@ -111,54 +130,26 @@ function Dashboard() {
 	);
 }
 
-function Connections() {
-	const url = import.meta.env.VITE_SUPABASE_URL;
-	const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-	const [status, setStatus] = useState(
-		url && key ? "Configured · untested" : "Not configured",
-	);
-	async function probe() {
-		setStatus("Checking…");
-		try {
-			const response = await fetch(new URL("/auth/v1/settings", url), {
-				headers: { apikey: key },
-				signal: AbortSignal.timeout(5000),
-			});
-			if (!response.ok || !(await response.json()).external) throw Error();
-			setStatus("Auth reachable");
-		} catch {
-			setStatus("Connection failed");
-		}
-	}
-	return (
-		<div className="card">
-			<h4 className="flex items-center gap-2">
-				<Database size={18} />
-				Supabase
-			</h4>
-			<p className="my-3" aria-live="polite">
-				{status}
-			</p>
-			{url && key ? (
-				<button
-					type="button"
-					className="button"
-					disabled={status === "Checking…"}
-					onClick={probe}
-				>
-					Check connection <Check size={16} />
+function Overview({ settings }: { settings: boolean }) {
+	const { data, error, reload } = useSync();
+	if (error)
+		return (
+			<p role="alert">
+				Could not load workspace.{" "}
+				<button type="button" onClick={reload}>
+					Retry
 				</button>
-			) : (
-				<p>
-					Set the public URL and publishable key in web/.env.local and restart
-					Vite.
-				</p>
-			)}
-		</div>
+			</p>
+		);
+	if (!data) return <p>Loading workspace…</p>;
+	return settings ? (
+		<Settings data={data} reload={reload} />
+	) : (
+		<Dashboard data={data} />
 	);
 }
 
-export function App() {
+export function App({ email }: { email: string }) {
 	const [page, setPage] = useState(() => resolvePage(location.hash));
 	const [open, toggle] = useState(false);
 	useEffect(() => {
@@ -181,7 +172,7 @@ export function App() {
 				>
 					<X />
 				</button>
-				<Navigation close={() => toggle(false)} />
+				<Navigation email={email} close={() => toggle(false)} />
 			</aside>
 			<main className="md:ml-64">
 				<header>
@@ -197,15 +188,15 @@ export function App() {
 					<span>{page.name}</span>
 					<span className="ml-auto hidden sm:flex items-center gap-2">
 						<i />
-						Local mode
+						Shadow mode
 					</span>
 				</header>
 				<div className="max-w-6xl mx-auto px-5 lg:px-10 pb-12">
 					<h1>{page.name}</h1>
-					{page === pages[0] ? (
-						<Dashboard />
-					) : page === pages[8] ? (
-						<Connections />
+					{page === pages[0] || page === pages[8] ? (
+						<Overview settings={page === pages[8]} />
+					) : pages.slice(1, 4).includes(page) ? (
+						<Records key={page.name} area={page.name} />
 					) : (
 						<section className="card">
 							<page.Icon size={32} />

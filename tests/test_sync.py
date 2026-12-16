@@ -1,0 +1,182 @@
+import threading
+from unittest import TestCase
+from unittest.mock import Mock
+
+import requests
+
+from worker.durable import Database, DatabaseError, LeaseLost, run_one
+from worker.freelancehunt import Bid, Client, InvalidResponse, Project, Transient
+from worker.sync import step
+
+
+def response(data, code=200, links=None):
+    res = Mock(status_code=code, headers={})
+    res.json.return_value = {"data": data, "links": links}
+    return res
+
+
+project = {
+    "id": 11,
+    "attributes": {"name": "Example", "employer": {"id": 5, "login": "Client"}},
+}
+own = {
+    "id": 31,
+    "attributes": {
+        "project": {"id": 11, "name": "Example"},
+        "budget": {"amount": 100, "currency": "EUR"},
+    },
+}
+other = {"id": 32, "attributes": {"freelancer": {"id": 45, "login": "Other"}}}
+
+
+class ApiTests(TestCase):
+    def setUp(self):
+        self.wait = Mock()
+        self.api = Client("https://api.invalid/v2", "private", self.wait)
+        self.get = Mock()
+        self.api.session.get = self.get
+
+    def test_pagination_and_backoff(self):
+        limited = response(None, 429)
+        limited.headers = {"Retry-After": "4"}
+        self.get.side_effect = [
+            limited,
+            requests.Timeout("private"),
+            response(
+                [project], links={"next": "https://else.invalid/?page%5Bnumber%5D=2"}
+            ),
+            response([]),
+        ]
+        rows, nxt = self.api.page("/projects", 1, Project, 86)
+        self.assertEqual(rows[0].row()["client_id"], 5)
+        self.assertEqual(nxt, 2)
+        self.assertEqual(
+            [c.args[0] for c in self.wait.call_args_list if c.args[0] >= 1], [4, 2]
+        )
+        self.assertEqual(self.api.page("/projects", nxt, Project, 86), ([], None))
+        self.assertEqual(self.get.call_args.args[0], "https://api.invalid/v2/projects")
+        self.assertEqual(
+            self.get.call_args.kwargs["params"],
+            {"filter[skill_id]": 86, "page[number]": 2},
+        )
+        self.assertFalse(self.get.call_args.kwargs["allow_redirects"])
+
+    def test_bad_page(self):
+        self.get.return_value = response([project], links={"next": "?page[number]=1"})
+        with self.assertRaises(InvalidResponse):
+            self.api.page("/projects", 1, Project)
+
+    def test_bounded_failure(self):
+        self.get.side_effect = requests.ConnectionError("private")
+        with self.assertRaises(Transient) as caught:
+            self.api.profile()
+        self.assertNotIn("private", str(caught.exception))
+        self.assertEqual(self.get.call_count, 3)
+
+    def test_classification(self):
+        self.assertNotIn("competitor_id", Bid.model_validate(own).row(44))
+        self.assertEqual(Bid.model_validate(other).row(44, 11)["competitor_id"], 45)
+        self.assertNotIn("competitor_id", Bid.model_validate(other).row(45, 11))
+        self.assertIsNone(Bid.model_validate(own).row(44, 11))
+        with self.assertRaises(InvalidResponse):
+            Bid.model_validate(own).row(44, 12)
+
+    def test_denied_project_bids_are_visible_as_skipped(self):
+        self.get.return_value = response(None, 403)
+        self.assertEqual(
+            step(
+                self.api,
+                44,
+                [],
+                {"phase": "bids", "ids": [11], "resume": {"phase": "done"}},
+            ),
+            ([], {"phase": "done"}, 1),
+        )
+
+
+class QueueTests(TestCase):
+    def setUp(self):
+        self.db = Mock()
+        self.api = Client("https://api.invalid/v2", "private", Mock())
+        self.get = Mock()
+        self.api.session.get = self.get
+        self.stop = threading.Event()
+        self.job = {
+            "id": "j",
+            "owner_id": "u",
+            "attempts": 1,
+            "payload": {"manual": True, "categories": [86]},
+        }
+        self.db.request.return_value = [{"freelancer_id": 44, "manual_allowed": True}]
+        self.saved = []
+
+        def rpc(name, **params):
+            if name == "claim_job":
+                return [self.job]
+            if name == "save_page":
+                self.saved.extend(params["records"])
+                self.job["payload"]["cursor"] = params["checkpoint"]
+            return True
+
+        self.db.rpc.side_effect = rpc
+
+    def run_job(self):
+        return run_one(self.db, self.api, self.stop)
+
+    def test_recover_at_page_boundary(self):
+        def stop_after_mine(*_args, **_kwargs):
+            self.stop.set()
+            return response([own])
+
+        self.get.side_effect = lambda url, **kw: (
+            response({"id": 44}) if url.endswith("profile") else stop_after_mine()
+        )
+        self.assertEqual(self.run_job(), "stopping")
+        self.job["attempts"] = 2
+        self.stop = threading.Event()
+        self.get.side_effect = [
+            response({"id": 44}),
+            response([project]),
+            response(project),
+            response([other]),
+        ]
+        self.assertEqual(self.run_job(), "completed")
+        self.assertEqual(len(self.saved), 4)
+        self.assertEqual(self.saved[-1]["competitor_id"], 45)
+        self.db.rpc.assert_called_with(
+            "finish_job", job_id="j", attempt=2, failure_code=None
+        )
+
+    def test_account_binding(self):
+        self.get.return_value = response({"id": 45})
+        self.assertEqual(self.run_job(), "access_denied")
+        self.assertFalse(self.saved)
+
+    def test_stale(self):
+        self.db.rpc.side_effect = [[self.job], False]
+        self.get.side_effect = [response({"id": 44}), response([])]
+        with self.assertRaises(LeaseLost):
+            self.run_job()
+        self.assertEqual(self.db.rpc.call_count, 2)
+
+    def test_retry_limit(self):
+        r = response(None, 429)
+        r.headers = {"Retry-After": "120"}
+        self.get.return_value = r
+        self.assertEqual(self.run_job(), "retry")
+        self.db.rpc.assert_called_with(
+            "retry_poll", job_id="j", attempt=1, delay_seconds=120
+        )
+        self.job["attempts"] = 3
+        self.assertEqual(self.run_job(), "retry_exhausted")
+
+    def test_redaction(self):
+        self.get.side_effect = [response({"id": 44}), response([{"secret": "private"}])]
+        with self.assertLogs("worker.durable", level="INFO") as logs:
+            self.assertEqual(self.run_job(), "invalid_response")
+        self.assertNotIn("private", str(logs.output))
+        db = Database("https://db.invalid", "sb_secret_placeholder")
+        db.session.request = Mock(side_effect=requests.Timeout("private"))
+        with self.assertRaises(DatabaseError) as caught:
+            db.rpc("claim_job")
+        self.assertNotIn("private", str(caught.exception))
