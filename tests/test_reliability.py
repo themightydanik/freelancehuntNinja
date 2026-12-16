@@ -102,7 +102,7 @@ class Reliability(TestCase):
 
     def provider(self, url, **kwargs):
         if url.endswith("/my/profile"):
-            return reply({"data": {"id": 401}})
+            return reply({"data": {"id": 401, "type": "freelancer", "attributes": {}}})
         if url.endswith("/my/bids"):
             return reply(
                 {"data": [SAMPLES["bid"]], "links": {"self": "/my/bids", "next": "?page[number]=2"}}
@@ -205,7 +205,7 @@ class Reliability(TestCase):
             with self.subTest(empty=not data):
                 self.queue = QueueTransport()
                 self.api.session.get.side_effect = [
-                    reply({"data": {"id": 401}}),
+                    reply({"data": {"id": 401, "type": "freelancer", "attributes": {}}}),
                     reply({"data": data}),
                 ]
                 self.assertEqual(self.cycle(), "invalid_response")
@@ -215,7 +215,7 @@ class Reliability(TestCase):
 
     def test_unverified_terminal_keeps_last_committed_page(self):
         self.api.session.get.side_effect = [
-            reply({"data": {"id": 401}}),
+            reply({"data": {"id": 401, "type": "freelancer", "attributes": {}}}),
             reply({"data": [SAMPLES["bid"]], "links": {"self": "/my/bids", "next": "?page[number]=2"}}),
             reply({"data": [], "links": {"next": None}}),
         ]
@@ -230,7 +230,7 @@ class Reliability(TestCase):
     def test_invalid_response_terminates(self):
         self.api.session.get = Mock(
             side_effect=[
-                reply({"data": {"id": 401}}),
+                reply({"data": {"id": 401, "type": "freelancer", "attributes": {}}}),
                 reply({"data": [{"attributes": PRIVATE}]}),
             ]
         )
@@ -297,7 +297,7 @@ class Reliability(TestCase):
             "resume": {"phase": "done"},
         }
         self.api.session.get.side_effect = [
-            reply({"data": {"id": 401}}),
+            reply({"data": {"id": 401, "type": "freelancer", "attributes": {}}}),
             reply({}, 403),
         ]
         self.assertEqual(self.cycle(), "provider_permission")
