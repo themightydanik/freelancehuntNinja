@@ -19,6 +19,7 @@ test("monitoring is opt-in, validates categories and leaves owner to RLS", async
 	}));
 	db.from.mockReturnValue({ insert });
 	render(<Settings data={data} reload={vi.fn()} />);
+	expect(screen.getByText(/Competitor bid coverage may be incomplete/)).toBeTruthy();
 	expect(screen.queryByText(/Sync once/)).toBeNull();
 	const enabled = screen.getByRole("checkbox") as HTMLInputElement;
 	expect(enabled.checked).toBe(false);
