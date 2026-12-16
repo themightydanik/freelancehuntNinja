@@ -105,7 +105,7 @@ class Reliability(TestCase):
             return reply({"data": {"id": 401}})
         if url.endswith("/my/bids"):
             return reply(
-                {"data": [SAMPLES["bid"]], "links": {"next": "?page[number]=2"}}
+                {"data": [SAMPLES["bid"]], "links": {"self": "/my/bids", "next": "?page[number]=2"}}
             )
         raise AssertionError("unexpected provider path")
 
@@ -216,7 +216,7 @@ class Reliability(TestCase):
     def test_unverified_terminal_keeps_last_committed_page(self):
         self.api.session.get.side_effect = [
             reply({"data": {"id": 401}}),
-            reply({"data": [SAMPLES["bid"]], "links": {"next": "?page[number]=2"}}),
+            reply({"data": [SAMPLES["bid"]], "links": {"self": "/my/bids", "next": "?page[number]=2"}}),
             reply({"data": [], "links": {"next": None}}),
         ]
         self.assertEqual(self.cycle(), "invalid_response")
