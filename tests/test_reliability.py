@@ -320,6 +320,13 @@ class Reliability(TestCase):
 
 
 class Shapes(TestCase):
+    def test_json_api_resource_type_is_required(self):
+        for key, model in (("project", Project), ("bid", Bid)):
+            item = deepcopy(SAMPLES[key])
+            item.pop("type")
+            with self.subTest(resource=key), self.assertRaises(InvalidResponse):
+                parse(model, item)
+
     def test_nested_budgets_and_identity(self):
         project = parse(Project, SAMPLES["project"]).row()
         self.assertEqual(
