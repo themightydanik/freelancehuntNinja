@@ -123,6 +123,7 @@ def inspect_api(api):
         usable_own_bid_count=parsed_count - skipped_count,
         skipped_count=skipped_count,
         invalid_field_counts=invalid_fields,
+        budget_validation_failures=budget_validation_failures,
         expected_resource_type_match_counts=type_matches,
     )
     return result
