@@ -59,6 +59,16 @@ class InspectTests(TestCase):
         for private in private_values:
             self.assertNotIn(private, encoded)
 
+    def test_reports_budget_validation_reason_without_values(self):
+        invalid = json.loads(json.dumps(BID))
+        invalid["attributes"]["budget"]["currency"] = "EUR"
+        report = inspect_api(Api([invalid]))
+        self.assertEqual(
+            report["my_bids"]["budget_validation_failures"],
+            {"currency:literal_error": 1},
+        )
+        self.assertNotIn("EUR", json.dumps(report))
+
     def test_reports_nested_schema_mismatch_without_values(self):
         malformed = json.loads(json.dumps(BID))
         malformed["attributes"]["project"].pop("type")
