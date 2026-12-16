@@ -57,6 +57,17 @@ class ApiTests(TestCase):
         self.get = Mock()
         self.api.session.get = self.get
 
+    def test_profile_requires_freelancer_resource_type(self):
+        self.get.return_value = response(
+            {"id": 44, "type": "freelancer", "attributes": {}}
+        )
+        self.assertEqual(self.api.profile(), 44)
+        self.get.return_value = response(
+            {"id": 44, "type": "employer", "attributes": {}}
+        )
+        with self.assertRaises(InvalidResponse):
+            self.api.profile()
+
     def test_pagination_and_backoff(self):
         limited = response(None, 429)
         limited.headers = {"Retry-After": "4"}
