@@ -52,7 +52,7 @@ class InspectTests(TestCase):
             api.calls,
             [("/my/profile", None), ("/my/bids", {"page[number]": 1})],
         )
-        for private in ("private-login", "Private", "private proposal text", "private project title", "401", "18000"):
+        private_values = (\n            "private-login", "Private", "private proposal text",\n            "private project title", "401", "18000",\n        )\n        for private in private_values:
             self.assertNotIn(private, encoded)
 
     def test_reports_nested_schema_mismatch_without_values(self):
