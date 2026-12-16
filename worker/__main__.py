@@ -23,10 +23,31 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--shadow", action="store_true")
+    parser.add_argument("--inspect-api", action="store_true")
     args = parser.parse_args()
     sink = logging.StreamHandler()
     sink.setFormatter(JsonLog())
     logging.basicConfig(level=logging.INFO, handlers=[sink])
+    if args.inspect_api:
+        from .freelancehunt import Client
+        from .inspect import inspect_api
+
+        try:
+            api = Client(
+                os.getenv("FREELANCEHUNT_API_URL", "https://api.freelancehunt.com/v2"),
+                os.environ["FREELANCEHUNT_TOKEN"],
+            )
+            report = inspect_api(api)
+        except Exception:  # noqa: BLE001 - never print provider data or exception text
+            log.error("api_inspection_failed")
+            return 1
+        print(json.dumps(report, sort_keys=True))
+        return int(
+            not (
+                report.get("profile", {}).get("parse_ok")
+                and report.get("my_bids", {}).get("parse_ok")
+            )
+        )
     interval = int(os.getenv("POLL_SECONDS", "10" if args.shadow else "300"))
     if not 1 <= interval <= 3600:
         parser.error("POLL_SECONDS must be 1..3600")
