@@ -70,7 +70,7 @@ class Freelancer(Person):
 
 class Money(BaseModel):
     amount: int | float
-    currency: Literal["UAH", "RUB"]
+    currency: Literal["UAH", "USD", "EUR", "PLN"]
 
     @field_validator("amount", mode="before")
     @classmethod
