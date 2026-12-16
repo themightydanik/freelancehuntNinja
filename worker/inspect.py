@@ -1,5 +1,7 @@
 """One-shot, read-only schema inspection. Never print provider values."""
 
+import re
+
 from pydantic import TypeAdapter, ValidationError
 
 from .freelancehunt import Bid, BidFields, Freelancer, InvalidResponse, Money, parse
@@ -68,6 +70,7 @@ def inspect_api(api):
 
     invalid_fields = {}
     budget_validation_failures = {}
+    budget_currency_counts = {}
     type_matches = {
         "bid": 0,
         "project": 0,
@@ -93,6 +96,10 @@ def inspect_api(api):
             except ValidationError:
                 invalid_fields[name] = invalid_fields.get(name, 0) + 1
         if "budget" in attrs:
+            budget = attrs["budget"]
+            currency = budget.get("currency") if isinstance(budget, dict) else None
+            currency_key = currency if isinstance(currency, str) and re.fullmatch(r"[A-Z]{3}", currency) else "<invalid-or-missing>"
+            budget_currency_counts[currency_key] = budget_currency_counts.get(currency_key, 0) + 1
             try:
                 TypeAdapter(Money).validate_python(attrs["budget"])
             except ValidationError as exc:
@@ -124,6 +131,7 @@ def inspect_api(api):
         skipped_count=skipped_count,
         invalid_field_counts=invalid_fields,
         budget_validation_failures=budget_validation_failures,
+        budget_currency_counts=budget_currency_counts,
         expected_resource_type_match_counts=type_matches,
     )
     return result
