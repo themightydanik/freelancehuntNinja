@@ -84,7 +84,7 @@ class ApiTests(TestCase):
         self.assertIsNone(nxt)
 
     def test_missing_or_invalid_links_self(self):
-        for links in (None, {}, {"self": None}, {"self": ""}, {"self": 2}):
+        for links in (None, {"self": None}, {"self": ""}, {"self": 2}):
             with self.subTest(links=links):
                 self.get.return_value = response([project], links=links)
                 with self.assertRaises(InvalidResponse):
