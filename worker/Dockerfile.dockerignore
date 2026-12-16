@@ -1,0 +1,5 @@
+**
+!worker/
+worker/*
+!worker/*.py
+!worker/requirements.txt
