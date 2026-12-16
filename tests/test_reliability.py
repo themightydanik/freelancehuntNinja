@@ -332,6 +332,16 @@ class Shapes(TestCase):
         with self.assertRaises(InvalidResponse):
             parse(Bid, bid)
 
+        bid = deepcopy(SAMPLES["bid"])
+        bid["attributes"]["freelancer"].pop("type")
+        with self.assertRaises(InvalidResponse):
+            parse(Bid, bid)
+
+        project = deepcopy(SAMPLES["project"])
+        project["attributes"]["employer"].pop("type")
+        with self.assertRaises(InvalidResponse):
+            parse(Project, project)
+
     def test_nested_budgets_and_identity(self):
         project = parse(Project, SAMPLES["project"]).row()
         self.assertEqual(
