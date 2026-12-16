@@ -36,7 +36,7 @@ own = {
         "budget": {"amount": 100, "currency": "UAH"},
     },
 }
-other = {"id": 32, "attributes": {"freelancer": {"id": 45, "login": "Other"}}}
+other = {\n    "id": 32,\n    "type": "bid",\n    "attributes": {\n        "freelancer": {"id": 45, "type": "freelancer", "login": "Other"}\n    },\n}
 
 
 class ApiTests(TestCase):
@@ -204,7 +204,7 @@ class QueueTests(TestCase):
             self.stop.set()
             return [Bid.model_validate(own)], None
 
-        self.get.return_value = response({"id": 44})
+        self.get.return_value = response({"id": 44, "type": "freelancer", "attributes": {}})
         self.api.page = Mock(side_effect=stop_after_mine)
         self.assertEqual(self.run_job(), "stopping")
         self.job["attempts"] = 2
@@ -222,7 +222,7 @@ class QueueTests(TestCase):
         )
 
     def test_account_binding(self):
-        self.get.return_value = response({"id": 45})
+        self.get.return_value = response({"id": 45, "type": "freelancer", "attributes": {}})
         self.assertEqual(self.run_job(), "access_denied")
         self.assertFalse(self.saved)
 
