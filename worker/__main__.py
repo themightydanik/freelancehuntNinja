@@ -42,12 +42,9 @@ def main():
             log.error("api_inspection_failed")
             return 1
         print(json.dumps(report, sort_keys=True))
-        return int(
-            not (
-                report.get("profile", {}).get("parse_ok")
-                and report.get("my_bids", {}).get("parse_ok")
-            )
-        )
+        # A completed inspection is successful even when it finds schema mismatches.
+        # Exit zero prevents Railway's restart policy from repeating read-only API calls.
+        return 0
     interval = int(os.getenv("POLL_SECONDS", "10" if args.shadow else "300"))
     if not 1 <= interval <= 3600:
         parser.error("POLL_SECONDS must be 1..3600")
