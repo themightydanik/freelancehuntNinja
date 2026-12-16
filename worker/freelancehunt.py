@@ -61,11 +61,11 @@ class Person(BaseModel):
 
 
 class Employer(Person):
-    type: Literal["employer"] = "employer"
+    type: Literal["employer"]
 
 
 class Freelancer(Person):
-    type: Literal["freelancer"] = "freelancer"
+    type: Literal["freelancer"]
 
 
 class Money(BaseModel):
@@ -98,7 +98,7 @@ class ProjectFields(BaseModel):
 
 
 class Project(BaseModel):
-    type: Literal["project"] = "project"
+    type: Literal["project"]
     id: PositiveInt
     attributes: ProjectFields
 
@@ -135,7 +135,7 @@ class BidFields(BaseModel):
 
 
 class Bid(BaseModel):
-    type: Literal["bid"] = "bid"
+    type: Literal["bid"]
     id: PositiveInt
     attributes: BidFields
 
