@@ -27,16 +27,27 @@ def response(data, code=200, links=None):
 
 project = {
     "id": 11,
-    "attributes": {"name": "Example", "employer": {"id": 5, "login": "Client"}},
+    "type": "project",
+    "attributes": {
+        "name": "Example",
+        "employer": {"id": 5, "type": "employer", "login": "Client"},
+    },
 }
 own = {
     "id": 31,
+    "type": "bid",
     "attributes": {
         "project": {"id": 11, "name": "Example"},
         "budget": {"amount": 100, "currency": "UAH"},
     },
 }
-other = {\n    "id": 32,\n    "type": "bid",\n    "attributes": {\n        "freelancer": {"id": 45, "type": "freelancer", "login": "Other"}\n    },\n}
+other = {
+    "id": 32,
+    "type": "bid",
+    "attributes": {
+        "freelancer": {"id": 45, "type": "freelancer", "login": "Other"}
+    },
+}
 
 
 class ApiTests(TestCase):
