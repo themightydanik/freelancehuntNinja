@@ -18,7 +18,7 @@ from worker.sync import step
 
 def response(data, code=200, links=None):
     res = Mock(status_code=code, headers={})
-    res.json.return_value = {"data": data, "links": links}
+    res.json.return_value = {\n        "data": data,\n        "links": ({"self": "/projects", **links} if isinstance(links, dict) else links),\n    }
     return res
 
 
@@ -30,7 +30,7 @@ own = {
     "id": 31,
     "attributes": {
         "project": {"id": 11, "name": "Example"},
-        "budget": {"amount": 100, "currency": "EUR"},
+        "budget": {"amount": 100, "currency": "UAH"},
     },
 }
 other = {"id": 32, "attributes": {"freelancer": {"id": 45, "login": "Other"}}}
@@ -68,19 +68,29 @@ class ApiTests(TestCase):
         )
         self.assertFalse(self.get.call_args.kwargs["allow_redirects"])
 
-    def test_missing_or_unverified_terminal_metadata(self):
-        for data in ([project], []):
-            for metadata in (
-                {},
-                {"links": None},
-                {"links": {}},
-                {"links": {"next": None}},
-            ):
-                with self.subTest(empty=not data, metadata=metadata):
-                    self.get.return_value = response(data)
-                    self.get.return_value.json.return_value = {"data": data, **metadata}
-                    with self.assertRaises(InvalidResponse):
-                        self.api.page("/projects", 1, Project)
+    def test_documented_terminal_signal(self):
+        self.get.side_effect = [
+            response([project], links={}),
+            response([], links={}),
+        ]
+        rows, nxt = self.api.page("/projects", 1, Project)
+        self.assertEqual(len(rows), 1)
+        self.assertIsNone(nxt)
+        rows, nxt = self.api.page("/projects", 2, Project)
+        self.assertEqual(rows, [])
+        self.assertIsNone(nxt)
+
+    def test_missing_or_invalid_links_self(self):
+        for links in (None, {}, {"self": None}, {"self": ""}, {"self": 2}):
+            with self.subTest(links=links):
+                self.get.return_value = response([project], links=links)
+                with self.assertRaises(InvalidResponse):
+                    self.api.page("/projects", 1, Project)
+
+    def test_empty_page_with_promised_continuation_is_invalid(self):
+        self.get.return_value = response([], links={"next": "?page[number]=2"})
+        with self.assertRaises(InvalidResponse):
+            self.api.page("/projects", 1, Project)
 
     def test_malformed_pagination(self):
         bad_next = [
@@ -106,7 +116,7 @@ class ApiTests(TestCase):
             "invalid",
             False,
             1,
-            *({"next": value} for value in bad_next),
+            *({"self": "/projects", "next": value} for value in bad_next),
         ):
             with self.subTest(links=links):
                 self.get.return_value = response([project], links=links)
