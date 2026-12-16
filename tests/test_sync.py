@@ -37,7 +37,7 @@ own = {
     "id": 31,
     "type": "bid",
     "attributes": {
-        "project": {"id": 11, "name": "Example"},
+        "project": {"id": 11, "type": "project", "name": "Example"},
         "budget": {"amount": 100, "currency": "UAH"},
     },
 }
